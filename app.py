@@ -166,4 +166,4 @@ with tab_hal:
 
 st.divider()
 st.caption("Fuente: World Resources Institute (2021), Global Power Plant Database v1.3.0. "
-           "Elaborado por Cristian Olarte – Programación para el análisis de datos, UNAD, 2026.")
+           "Elaborado por Juan Pablo Atehortua – Programación para el análisis de datos, UNAD, 2026.")
