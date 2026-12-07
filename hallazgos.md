@@ -1,4 +1,4 @@
-## 💡 Hallazgos para la toma de decisiones
+## Hallazgos para la toma de decisiones
 
 ### ¿Qué analicé?
 Una base de datos mundial del World Resources Institute con casi **35.000 plantas que producen electricidad** en 167 países. Para cada planta se sabe qué usa para generar energía (sol, agua, viento, gas, carbón…), qué tan grande es y en qué año empezó a funcionar.
