@@ -19,6 +19,25 @@ RENOVABLES = ["Solar", "Hidráulica", "Eólica", "Geotérmica", "Biomasa", "Mare
 
 
 @st.cache_data
+def leer_hallazgos():
+    """Lee la narrativa una sola vez."""
+    with open("hallazgos.md", encoding="utf-8") as f:
+        return f.read()
+
+
+@st.cache_data
+def datos_hallazgos(df):
+    """Calcula una sola vez los resúmenes de la pestaña Hallazgos (no dependen de los filtros)."""
+    part = (df.groupby("combustible")["capacity_mw"].sum().sort_values(ascending=False)
+            / df["capacity_mw"].sum() * 100).head(8)
+    comp = pd.DataFrame({
+        "Número de plantas": df["tipo"].value_counts(normalize=True) * 100,
+        "Capacidad instalada": df.groupby("tipo")["capacity_mw"].sum() / df["capacity_mw"].sum() * 100,
+    }).T[["Renovable", "No renovable"]]
+    return part, comp
+
+
+@st.cache_data
 def cargar_datos():
     """Lee el CSV una sola vez y lo deja listo para el dashboard."""
     df = pd.read_csv("global_power_plant_database.csv", low_memory=False,
@@ -39,9 +58,10 @@ with st.sidebar:
     sel_comb = st.multiselect("Tipo de combustible", combustibles, default=combustibles)
     paises = ["Todos los países"] + sorted(df["country_long"].unique())
     sel_pais = st.selectbox("País", paises)
-    cap_min, cap_max = st.slider("Tamaño de la planta (MW)", 1, int(df["capacity_mw"].max()),
-                                 (1, int(df["capacity_mw"].max())), step=1)
-    st.caption("MW = megavatios, la potencia máxima que puede entregar una planta.")
+    escalones = [1, 5, 10, 50, 100, 500, 1000, 5000, 22500]
+    cap_min, cap_max = st.select_slider("Tamaño de la planta (MW)", options=escalones, value=(1, 22500))
+    st.caption("MW = megavatios, la potencia máxima que puede entregar una planta. "
+               "1 GW (gigavatio) = 1.000 MW, aproximadamente lo que consume una ciudad mediana.")
 
 filtro = df["combustible"].isin(sel_comb) & df["capacity_mw"].between(cap_min, cap_max)
 if sel_pais != "Todos los países":
@@ -69,11 +89,15 @@ with tab_exp:
     c4.metric("Desviación estándar", f"{dff['capacity_mw'].std():,.1f} MW")
     st.caption("El tamaño promedio se ve muy influido por unas pocas plantas gigantes; "
                f"la mitad de las plantas filtradas mide menos de {dff['capacity_mw'].median():,.1f} MW.")
-    st.dataframe(
-        dff[["name", "country_long", "combustible", "capacity_mw", "commissioning_year"]]
-        .rename(columns={"name": "Planta", "country_long": "País", "combustible": "Combustible",
-                         "capacity_mw": "Capacidad (MW)", "commissioning_year": "Año de operación"}),
-        width="stretch", hide_index=True, height=380)
+    tabla = dff[["name", "country_long", "combustible", "capacity_mw", "commissioning_year"]].rename(
+        columns={"name": "Planta", "country_long": "País", "combustible": "Combustible",
+                 "capacity_mw": "Capacidad (MW)", "commissioning_year": "Año de operación"})
+    tabla["Año de operación"] = tabla["Año de operación"].round().astype("Int64").astype(str).replace("<NA>", "No registrado")
+    st.dataframe(tabla, width="stretch", hide_index=True, height=380,
+                 column_config={"Capacidad (MW)": st.column_config.NumberColumn(format="%.1f")})
+    # S9: descarga de los datos filtrados
+    st.download_button("⬇️ Descargar datos filtrados (CSV)", tabla.to_csv(index=False).encode("utf-8"),
+                       file_name="plantas_filtradas.csv", mime="text/csv")
 
 # ------------------------------------------------------------------ VISUALIZACIONES
 with tab_vis:
@@ -85,7 +109,7 @@ with tab_vis:
         ax.set_title("Número de plantas por combustible")
         ax.set_xlabel("Número de plantas")
         ax.set_ylabel("")
-        st.pyplot(fig)
+        st.pyplot(fig, clear_figure=True)
     with col_b:
         orden = dff.groupby("combustible")["capacity_mw"].median().sort_values(ascending=False).index
         fig, ax = plt.subplots(figsize=(6, 4.5))
@@ -95,7 +119,7 @@ with tab_vis:
         ax.set_title("Tamaño de las plantas por combustible")
         ax.set_xlabel("Capacidad (MW, escala logarítmica)")
         ax.set_ylabel("")
-        st.pyplot(fig)
+        st.pyplot(fig, clear_figure=True)
 
     t = dff.dropna(subset=["commissioning_year"])
     t = t[t["commissioning_year"].between(1980, 2020)]
@@ -110,7 +134,7 @@ with tab_vis:
         ax.set_xlabel("Año")
         ax.set_ylabel("Capacidad nueva (GW)")
         ax.legend(title="Combustible")
-        st.pyplot(fig)
+        st.pyplot(fig, clear_figure=True)
         st.caption(f"Solo {t.shape[0]:,} de las {len(dff):,} plantas filtradas tienen año de operación registrado."
                    .replace(",", "."))
 
@@ -140,30 +164,28 @@ with tab_val:
 
 # ------------------------------------------------------------------ HALLAZGOS
 with tab_hal:
-    st.markdown(open("hallazgos.md", encoding="utf-8").read())
+    st.markdown(leer_hallazgos())
+    st.info("Nota: los gráficos de esta sección muestran **todo el mundo** y no cambian con los filtros, "
+            "porque resumen las conclusiones generales del análisis.")
+    part, comp = datos_hallazgos(df)
     col_a, col_b = st.columns(2)
     with col_a:
-        part = df.groupby("combustible")["capacity_mw"].sum().sort_values(ascending=False) / df["capacity_mw"].sum() * 100
-        part = part.head(8)
         fig, ax = plt.subplots(figsize=(6, 4.5))
         sns.barplot(x=part.values, y=part.index, hue=part.index, palette="rocket", legend=False, ax=ax)
         ax.set_title("¿De dónde sale la capacidad eléctrica del mundo?")
         ax.set_xlabel("% de toda la capacidad instalada")
         ax.set_ylabel("")
-        st.pyplot(fig)
+        st.pyplot(fig, clear_figure=True)
     with col_b:
-        comp = pd.DataFrame({
-            "Número de plantas": df["tipo"].value_counts(normalize=True) * 100,
-            "Capacidad instalada": df.groupby("tipo")["capacity_mw"].sum() / df["capacity_mw"].sum() * 100,
-        }).T[["Renovable", "No renovable"]]
         fig, ax = plt.subplots(figsize=(6, 4.5))
         comp.plot(kind="barh", stacked=True, color=["#2a9d8f", "#6c757d"], ax=ax)
         ax.set_title("Las renovables son muchas plantas, pero pequeñas")
         ax.set_xlabel("% del total")
         ax.set_ylabel("")
         ax.legend(title="", loc="lower right")
-        st.pyplot(fig)
+        st.pyplot(fig, clear_figure=True)
 
 st.divider()
 st.caption("Fuente: World Resources Institute (2021), Global Power Plant Database v1.3.0. "
            "Elaborado por Cristian Olarte – Programación para el análisis de datos, UNAD, 2026.")
+
